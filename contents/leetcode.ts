@@ -9,8 +9,9 @@ function getProblemData(): ProblemData {
     document.querySelector("div.text-title-large")?.textContent || ""
 
   const description =
-    document.querySelector('[data-track-load="description_content"]')
-      ?.textContent || ""
+    document.querySelector(
+      '[data-track-load="description_content"]'
+    )?.textContent || ""
 
   return {
     title,
@@ -20,8 +21,32 @@ function getProblemData(): ProblemData {
   }
 }
 
-setTimeout(() => {
+async function saveProblemData() {
   const problemData = getProblemData()
 
-  console.log("Structured Problem Data:", problemData)
+  console.log(
+    "Structured Problem Data:",
+    problemData
+  )
+
+  try {
+    await chrome.runtime.sendMessage({
+      type: "SAVE_PROBLEM",
+      data: problemData
+    })
+
+    console.log(
+      "Problem sent to background:",
+      problemData.title
+    )
+  } catch (error) {
+    console.error(
+      "Failed to send problem data:",
+      error
+    )
+  }
+}
+
+setTimeout(() => {
+  saveProblemData()
 }, 3000)
