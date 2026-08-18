@@ -1,222 +1,114 @@
 const API_KEY = process.env.PLASMO_PUBLIC_GROQ_API_KEY
 
-console.log("=== GROQ DEBUG ===")
-console.log("Key loaded:", !!API_KEY)
-console.log("Key prefix:", API_KEY?.substring(0, 10))
-
 const GROQ_URL =
   "https://api.groq.com/openai/v1/chat/completions"
 
-const MODELS_URL =
-  "https://api.groq.com/openai/v1/models"
+const MODEL = "openai/gpt-oss-20b"
 
-// Preferred models, in order.
-// The code will automatically check which one is available.
-const PREFERRED_MODELS = [
-  "llama-3.1-8b-instant",
-  "llama-3.3-70b-versatile",
-  "openai/gpt-oss-20b",
-  "openai/gpt-oss-120b",
-]
+// ============================================================
+// DEBUG
+// ============================================================
 
-type GroqModel = {
-  id?: string
-  object?: string
-  active?: boolean
+console.log("=== GROQ DSA MENTOR ===")
+console.log("Groq API Key Loaded:", !!API_KEY)
+console.log(
+  "Groq Key Prefix:",
+  API_KEY?.substring(0, 10)
+)
+console.log("Groq Model:", MODEL)
+
+// ============================================================
+// TYPES
+// ============================================================
+
+export interface SolutionReveal {
+  explanation: string
+  code: string
+  timeComplexity: string
+  spaceComplexity: string
 }
 
-type GroqModelsResponse = {
-  data?: GroqModel[]
-  error?: {
-    message?: string
-    type?: string
-    code?: string
+export interface DSAHintResponse {
+  pattern: string
+  difficultyAnalysis: string
+  thinkingHint: string
+  strategyHint: string
+  solutionReveal: SolutionReveal
+}
+
+// ============================================================
+// FALLBACK RESPONSE
+// ============================================================
+
+function createErrorResponse(
+  message: string
+): DSAHintResponse {
+  return {
+    pattern: "",
+    difficultyAnalysis: "",
+    thinkingHint: "Unable to generate hints right now.",
+    strategyHint: "",
+    solutionReveal: {
+      explanation: message,
+      code: "",
+      timeComplexity: "",
+      spaceComplexity: ""
+    }
   }
 }
 
-/**
- * Find a model that is actually available to this API key.
- */
-async function getAvailableModel(): Promise<string | null> {
-  try {
-    console.log("Checking available Groq models...")
+// ============================================================
+// MAIN FUNCTION
+// ============================================================
 
-    const response = await fetch(MODELS_URL, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${API_KEY}`,
-        "Content-Type": "application/json",
-      },
-    })
-
-    console.log("Models API status:", response.status)
-
-    const data: GroqModelsResponse = await response.json()
-
-    console.log(
-      "AVAILABLE GROQ MODELS:",
-      JSON.stringify(data, null, 2)
-    )
-
-    if (!response.ok) {
-      console.error(
-        "Could not retrieve Groq models:",
-        data
-      )
-
-      return null
-    }
-
-    const models = data.data || []
-
-    console.log(
-      "Model IDs:",
-      models.map((model) => model.id)
-    )
-
-    /*
-     * First try our preferred models.
-     */
-    for (const preferredModel of PREFERRED_MODELS) {
-      const found = models.find(
-        (model) =>
-          model.id === preferredModel &&
-          model.active !== false
-      )
-
-      if (found) {
-        console.log(
-          "Selected Groq model:",
-          preferredModel
-        )
-
-        return preferredModel
-      }
-    }
-
-    /*
-     * If none of the preferred models are available,
-     * find a reasonable text/chat model automatically.
-     *
-     * Avoid Whisper/audio and Guard models.
-     */
-    const fallbackModel = models.find((model) => {
-      const id = model.id?.toLowerCase() || ""
-
-      return (
-        model.active !== false &&
-        !id.includes("whisper") &&
-        !id.includes("guard") &&
-        !id.includes("safeguard") &&
-        (
-          id.includes("llama") ||
-          id.includes("gpt") ||
-          id.includes("qwen") ||
-          id.includes("mixtral")
-        )
-      )
-    })
-
-    if (fallbackModel?.id) {
-      console.log(
-        "Using fallback Groq model:",
-        fallbackModel.id
-      )
-
-      return fallbackModel.id
-    }
-
-    console.error(
-      "No suitable text generation model was found."
-    )
-
-    return null
-  } catch (error) {
-    console.error(
-      "Error while retrieving Groq models:",
-      error
-    )
-
-    return null
-  }
-}
-
-/**
- * Generate progressive DSA hints.
- */
 export async function generateHints(
   problemText: string
-) {
+): Promise<DSAHintResponse> {
   try {
-    console.log(
-      "Groq API Key Loaded:",
-      !!API_KEY
-    )
+    // --------------------------------------------------------
+    // Check API key
+    // --------------------------------------------------------
 
     if (!API_KEY) {
-      return {
-        thinkingHint:
-          "Groq API key is not loaded.",
-        strategyHint: "",
-        solutionReveal: {
-          explanation:
-            "PLASMO_PUBLIC_GROQ_API_KEY was not found.",
-          code: "",
-          timeComplexity: "",
-          spaceComplexity: "",
-        },
-      }
+      console.error(
+        "❌ Groq API key is missing."
+      )
+
+      return createErrorResponse(
+        "Groq API key is missing. Check your .env file."
+      )
     }
 
-    /*
-     * IMPORTANT:
-     * Instead of blindly using one model,
-     * ask Groq which models this API key can access.
-     */
-    const model = await getAvailableModel()
+    if (!problemText?.trim()) {
+      console.error(
+        "❌ Problem text is empty."
+      )
 
-    if (!model) {
-      return {
-        thinkingHint:
-          "No accessible Groq model was found.",
-        strategyHint: "",
-        solutionReveal: {
-          explanation:
-            "The API key is loaded, but Groq did not return an accessible text-generation model. Check the AVAILABLE GROQ MODELS output in DevTools.",
-          code: "",
-          timeComplexity: "",
-          spaceComplexity: "",
-        },
-      }
+      return createErrorResponse(
+        "No LeetCode problem text was detected."
+      )
     }
 
     console.log(
-      "Sending request using model:",
-      model
+      "Groq API Key Loaded:",
+      true
     )
 
-    const response = await fetch(
-      GROQ_URL,
-      {
-        method: "POST",
+    console.log(
+      "Groq Model:",
+      MODEL
+    )
 
-        headers: {
-          Authorization: `Bearer ${API_KEY}`,
-          "Content-Type": "application/json",
-        },
+    console.log(
+      "Problem Length:",
+      problemText.length
+    )
 
-        body: JSON.stringify({
-          model: model,
+    // --------------------------------------------------------
+    // SYSTEM PROMPT
+    // --------------------------------------------------------
 
-          response_format: {
-            type: "json_object",
-          },
-
-          messages: [
-            {
-              role: "system",
-
-              content: `
+    const systemPrompt = `
 You are an expert FAANG-level DSA mentor.
 
 Your goal is NOT to immediately solve the problem.
@@ -332,17 +224,17 @@ The student should understand WHY the pattern works for THIS problem, not merely
 
 Rules:
 
-- Explicitly name the algorithm, technique, or data structure. 
-- Explain WHY it fits THIS problem. 
-- Explain the state, pointers, mapping, window, recursion, graph, or DP meaning when applicable. 
-- Include a tiny concrete example if useful. 
-- Help the student move from intuition to implementation. 
-- Name the algorithm, pattern, or data structure. 
-- Explain WHY the naive approach wastes work. 
-- Include a tiny concrete example. 
-- Explain why the chosen pattern fits THIS problem. 
-- Explain WHY the chosen pattern avoids that wasted work. 
-- Include a tiny example. 
+- Explicitly name the algorithm, technique, or data structure.
+- Explain WHY it fits THIS problem.
+- Explain the state, pointers, mapping, window, recursion, graph, or DP meaning when applicable.
+- Include a tiny concrete example if useful.
+- Help the student move from intuition to implementation.
+- Name the algorithm, pattern, or data structure.
+- Explain WHY the naive approach wastes work.
+- Include a tiny concrete example.
+- Explain why the chosen pattern fits THIS problem.
+- Explain WHY the chosen pattern avoids that wasted work.
+- Include a tiny example.
 - Ask one final reasoning question.
 
 DO NOT:
@@ -450,24 +342,130 @@ No explanations outside JSON.
 No additional fields.
 
 Do not rename fields.
-`,
+`
+
+    // --------------------------------------------------------
+    // JSON SCHEMA
+    // --------------------------------------------------------
+
+    const responseFormat = {
+      type: "json_schema",
+      json_schema: {
+        name: "dsa_mentor_response",
+        strict: true,
+        schema: {
+          type: "object",
+
+          properties: {
+            pattern: {
+              type: "string"
+            },
+
+            difficultyAnalysis: {
+              type: "string"
+            },
+
+            thinkingHint: {
+              type: "string"
+            },
+
+            strategyHint: {
+              type: "string"
+            },
+
+            solutionReveal: {
+              type: "object",
+
+              properties: {
+                explanation: {
+                  type: "string"
+                },
+
+                code: {
+                  type: "string"
+                },
+
+                timeComplexity: {
+                  type: "string"
+                },
+
+                spaceComplexity: {
+                  type: "string"
+                }
+              },
+
+              required: [
+                "explanation",
+                "code",
+                "timeComplexity",
+                "spaceComplexity"
+              ],
+
+              additionalProperties: false
+            }
+          },
+
+          required: [
+            "pattern",
+            "difficultyAnalysis",
+            "thinkingHint",
+            "strategyHint",
+            "solutionReveal"
+          ],
+
+          additionalProperties: false
+        }
+      }
+    }
+
+    // --------------------------------------------------------
+    // API REQUEST
+    // --------------------------------------------------------
+
+    console.log(
+      "🚀 Sending request to Groq..."
+    )
+
+    const response = await fetch(
+      GROQ_URL,
+      {
+        method: "POST",
+
+        headers: {
+          Authorization: `Bearer ${API_KEY}`,
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          model: MODEL,
+
+          messages: [
+            {
+              role: "system",
+              content: systemPrompt
             },
 
             {
               role: "user",
-              content: problemText,
-            },
+              content: problemText
+            }
           ],
+
+          response_format: responseFormat,
 
           temperature: 0.2,
 
-          max_tokens: 1200,
-        }),
+          max_completion_tokens: 2500
+        })
       }
     )
 
+    // --------------------------------------------------------
+    // RESPONSE STATUS
+    // --------------------------------------------------------
+
     console.log(
-      "Response Status:",
+      "Groq Response Status:",
       response.status
     )
 
@@ -475,35 +473,41 @@ Do not rename fields.
 
     console.log(
       "Groq Response:",
-      JSON.stringify(data, null, 2)
+      JSON.stringify(
+        data,
+        null,
+        2
+      )
     )
 
-    /*
-     * Handle API errors.
-     */
+    // --------------------------------------------------------
+    // API ERROR
+    // --------------------------------------------------------
+
     if (!response.ok) {
-      return {
-        thinkingHint: "Request failed",
+      const errorMessage =
+        data?.error?.message ||
+        "Unknown Groq API error."
 
-        strategyHint: "",
+      const errorCode =
+        data?.error?.code ||
+        "unknown_error"
 
-        solutionReveal: {
-          explanation:
-            data?.error?.message ||
-            JSON.stringify(data),
+      console.error(
+        "❌ Groq API Error:",
+        errorCode,
+        errorMessage
+      )
 
-          code: "",
-
-          timeComplexity: "",
-
-          spaceComplexity: "",
-        },
-      }
+      return createErrorResponse(
+        `Groq API Error (${response.status}): ${errorMessage}`
+      )
     }
 
-    /*
-     * Extract AI response.
-     */
+    // --------------------------------------------------------
+    // GET AI CONTENT
+    // --------------------------------------------------------
+
     const content =
       data?.choices?.[0]?.message?.content
 
@@ -511,33 +515,41 @@ Do not rename fields.
       "RAW CONTENT:"
     )
 
-    console.log(content)
+    console.log(
+      content
+    )
 
     if (!content) {
-      return {
-        thinkingHint:
-          "No AI response received.",
+      console.error(
+        "❌ Groq returned empty content."
+      )
 
-        strategyHint: "",
-
-        solutionReveal: {
-          explanation: "",
-
-          code: "",
-
-          timeComplexity: "",
-
-          spaceComplexity: "",
-        },
-      }
+      return createErrorResponse(
+        "Groq returned an empty AI response."
+      )
     }
 
-    /*
-     * Parse JSON returned by Groq.
-     */
+    // --------------------------------------------------------
+    // PARSE JSON
+    // --------------------------------------------------------
+
     try {
       const parsed =
         JSON.parse(content)
+
+      console.log(
+        "✅ JSON parsed successfully."
+      )
+
+      console.log(
+        "Pattern:",
+        parsed.pattern
+      )
+
+      console.log(
+        "Difficulty:",
+        parsed.difficultyAnalysis
+      )
 
       return {
         pattern:
@@ -551,7 +563,6 @@ Do not rename fields.
 
         strategyHint:
           parsed.strategyHint ||
-          parsed.directionHint ||
           "",
 
         solutionReveal: {
@@ -569,60 +580,36 @@ Do not rename fields.
 
           spaceComplexity:
             parsed.solutionReveal?.spaceComplexity ||
-            "",
-        },
+            ""
+        }
       }
-    } catch (error) {
+
+    } catch (parseError) {
       console.error(
-        "JSON Parse Error:",
-        error
+        "❌ JSON Parse Error:",
+        parseError
       )
 
-      console.log(
+      console.error(
         "FAILED CONTENT:",
         content
       )
 
-      return {
-        thinkingHint:
-          "Failed to parse AI response.",
-
-        strategyHint: "",
-
-        solutionReveal: {
-          explanation:
-            content,
-
-          code: "",
-
-          timeComplexity: "",
-
-          spaceComplexity: "",
-        },
-      }
+      return createErrorResponse(
+        "The AI returned an invalid JSON response."
+      )
     }
+
   } catch (error) {
     console.error(
-      "Groq Error:",
+      "❌ Groq Network/Runtime Error:",
       error
     )
 
-    return {
-      thinkingHint:
-        "Request failed.",
-
-      strategyHint: "",
-
-      solutionReveal: {
-        explanation:
-          String(error),
-
-        code: "",
-
-        timeComplexity: "",
-
-        spaceComplexity: "",
-      },
-    }
+    return createErrorResponse(
+      error instanceof Error
+        ? error.message
+        : String(error)
+    )
   }
 }
