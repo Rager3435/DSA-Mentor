@@ -1,6 +1,6 @@
 import "../styles/globals.css"
 import { useState, useEffect, useRef } from "react"
-import { generateHints } from "../services/gemini"
+import { generateHints } from "../services/groq"
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
